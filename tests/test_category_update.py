@@ -69,12 +69,13 @@ def test_approved_100_keeps_noodle_children_without_duplicate_mapping():
     rows, extra = updater.approved_through_100(original)
     assert len(rows) == len({r['source_id'] for r in rows})
     assert {r['category6'] for r in extra} == {'中華麺', 'つけ汁'}
-    assert next(r for r in rows if r['source_id'] == 96)['category6'] == ''
+    noodle = next(r for r in rows if r['source_id'] == 96)
+    assert noodle['category6'] == '中華麺' and noodle['target_level'] == 6
     assert all(r['target_level'] == 6 for r in rows if r['source_id'] in (5, 6, 16, 17, 19, 33))
     assert next(r for r in rows if r['source_id'] == 75)['category5_description'] == '肉と野菜を砂糖と醤油で味付けして煮た料理'
     assert all(r['category5_description'] == '食材に小麦粉と卵で溶いた衣をつけて油で揚げた料理' for r in rows if r['source_id'] in (35, 54))
     assert next(r for r in rows if r['source_id'] == 69)['category5_description'] == ''
-    data = dict(format_version=1, source=dict(code='test', name='テスト', version='1'),
+    data = dict(format_version=1, source=dict(code='original-food-256-v1', name='テスト', version='1'),
                 source_categories=[dict(id=r['source_id'], name=str(r['source_id'])) for r in rows],
                 classifications=rows, additional_classifications=extra)
     engine = create_engine('sqlite://')
@@ -83,15 +84,19 @@ def test_approved_100_keeps_noodle_children_without_duplicate_mapping():
         updater.importer.import_data(connection, data)
         updater.importer.import_data(connection, data)
         assert connection.scalar(select(func.count()).select_from(updater.category_replacement_mappings)) == len(rows)
-        assert connection.scalar(select(func.count()).select_from(updater.food_categories)) == len(rows) + 2
+        assert connection.scalar(select(func.count()).select_from(updater.food_categories)) == len(rows) + 1
         import sys
         sys.path.insert(0, str(ROOT / 'scripts'))
         from export_coco_categories import export_blueprint
-        blueprint = export_blueprint(connection, 'test', 2)
+        blueprint = export_blueprint(connection, 'original-food-256-v1', 2)
         by_name = {r['name']: r for r in blueprint['targetCategories']}
         assert '上位カテゴリー5：つけ麺' in by_name['中華麺']['description']
         assert by_name['中華麺']['parentKey'] == by_name['つけ汁']['parentKey'] == by_name['つけ麺']['key']
         assert len(blueprint['mappings']) == len(rows)
+        mapping = next(r for r in blueprint['mappings'] if r['sourceExternalId'] == 96)
+        assert mapping['requiresChoice'] is True
+        targets = {r['key']: r['name'] for r in blueprint['targetCategories']}
+        assert {targets[key] for key in mapping['candidateTargetKeys']} == {'中華麺', 'つけ汁'}
     engine.dispose()
     with pytest.raises(ValueError, match='つけ麺2行'):
         updater.approved_through_100(original[:-1])

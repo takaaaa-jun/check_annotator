@@ -12,7 +12,8 @@ from app.db.category_schema import (category_sources, source_categories, masters
                                     food_categories, category_replacement_mappings)  # noqa: E402
 
 
-def export_blueprint(connection, source_code, dataset_id, dataset_name='food_detection', *, include_parent_notes=True):
+def export_blueprint(connection, source_code, dataset_id, dataset_name='food_detection', *, include_parent_notes=True,
+                     include_explicit_choices=True):
     if type(dataset_id) is not int or dataset_id <= 0:
         raise ValueError('dataset-idは正の整数が必要です。')
     source = connection.execute(select(category_sources).where(
@@ -56,6 +57,26 @@ def export_blueprint(connection, source_code, dataset_id, dataset_name='food_det
         target = master_rows[level][food[f'category{level}_id']]
         mappings.append({'sourceExternalId': source_by_id[row['source_category_id']]['external_category_id'],
                          'targetKey': f"{level}:{target['code']}"})
+    # A split dish has a category6 primary in SQL, plus an explicit child choice
+    # for each box. Keep legacy category5 exports unchanged until SQL is migrated.
+    if include_explicit_choices and source_code == 'original-food-256-v1':
+        for mapping in mappings:
+            if mapping['sourceExternalId'] != 96:
+                continue
+            primary = targets[mapping['targetKey']]
+            if primary['parentKey'] is None:
+                if primary['name'] != 'つけ麺':
+                    raise ValueError('96番の分類グループがつけ麺と一致しません。')
+                continue
+            parent = targets[primary['parentKey']]
+            if primary['name'] != '中華麺' or parent['name'] != 'つけ麺':
+                raise ValueError('96番の分類グループがつけ麺と一致しません。')
+            children = {row['name']: row['key'] for row in targets.values()
+                        if row['parentKey'] == parent['key']}
+            if set(children) != {'中華麺', 'つけ汁'}:
+                raise ValueError('96番には中華麺とつけ汁の2候補が必要です。')
+            mapping.update(targetKey=children['中華麺'],
+                           candidateTargetKeys=[children['中華麺'], children['つけ汁']], requiresChoice=True)
     if not targets or not mappings:
         raise ValueError('新カテゴリまたは置換対応が空です。')
     data = {'schemaVersion': 1, 'taxonomy': 'check-annotator', 'datasetId': dataset_id, 'datasetName': dataset_name,
