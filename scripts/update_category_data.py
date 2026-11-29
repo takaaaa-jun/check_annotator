@@ -75,8 +75,8 @@ def approved_through_100(rows):
         raise ValueError('つけ麺の親分類が一致しません。')
     additional = [dict(row) for row in noodles]
     rows = [row for row in rows if row['source_id'] != 96]
-    parent = dict(noodles[0], category6='', category6_description='')
-    rows.append(parent)
+    # 96 is now reviewed per box: primary category6 plus an explicit broth choice.
+    rows.append(dict(next(row for row in noodles if row['category6'] == '中華麺'), target_level=6))
     for row in rows + additional:
         if row['source_id'] in (5, 6, 16, 17, 19, 33):
             if not row['category6']:
