@@ -11,6 +11,14 @@ it("COCOの未ログイン応答を日本語で説明する", async () => {
 });
 
 describe("カテゴリ対応表", () => {
+  it("親カテゴリー5と説明を保持し、不正な注釈型を拒否する", () => {
+    const target = { ...demoCatalog.targetCategories[0], parentName: "サンドウィッチ", description: "上位カテゴリー5：サンドウィッチ" };
+    const targets = [target, ...demoCatalog.targetCategories.slice(1)];
+    expect(parseCatalog({ ...demoCatalog, targetCategories: targets }).targetCategories[0]).toMatchObject(target);
+    for (const invalid of [{ parentName: {} }, { description: 123 }]) {
+      expect(() => parseCatalog({ ...demoCatalog, targetCategories: [{ ...target, ...invalid }, ...targets.slice(1)] })).toThrow("文字列");
+    }
+  });
   it("複数候補は保存できるが、先頭候補を自動選択しない", async () => {
     const catalog = parseCatalog({ ...demoCatalog, mappings: [{ sourceCategoryId: 1, targetCategoryId: 101,
       candidateTargetCategoryIds: [101, 102], requiresChoice: true }] });

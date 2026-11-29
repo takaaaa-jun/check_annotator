@@ -1,0 +1,62 @@
+--- a/backend/webserver/util/category_sync.py
++++ b/backend/webserver/util/category_sync.py
+@@ -209,6 +209,8 @@
+         if plan['missing']:
+             raise ValueError('Created categories failed identity verification.')
+         targets = [{'id': plan['targetIds'][key], 'name': row['name'], 'aliases': [],
++                    'description': row['description'],
++                    'parentName': plan['targets'][row['parentKey']]['name'] if row.get('parentKey') else '',
+                     'managedKey': key} for key, row in sorted(plan['targets'].items())]
+         catalog = {'version': data['version'], 'datasetId': data['datasetId'],
+                    'sourceCategories': plan['sources'], 'targetCategories': targets,
+--- a/backend/tests/test_category_sync.py
++++ b/backend/tests/test_category_sync.py
+@@ -531,8 +531,9 @@
+                                           {'$set': {'creator': 'system'}})
+         old_targets = {r['managedKey']: r for r in previous['targetCategories']}
+         new_keys = {r['key'] for r in new['targetCategories']}
+-        retired = next(r for key, r in old_targets.items() if key not in new_keys)
+-        self.db.annotation_model.update_one({'_id': 90001}, {'$set': {'category_id': retired['id']}})
++        retired_targets = [r for key, r in old_targets.items() if key not in new_keys]
++        saved_target = retired_targets[0] if retired_targets else next(iter(old_targets.values()))
++        self.db.annotation_model.update_one({'_id': 90001}, {'$set': {'category_id': saved_target['id']}})
+         categories = list(self.db.category_model.find().sort('_id'))
+         annotations = list(self.db.annotation_model.find().sort('_id'))
+         preview = helper.synchronize(self.db, new, self.create, previous_data=old)
+@@ -540,7 +541,7 @@
+         self.assertEqual(preview['replacementChoices'], len(new['mappings']))
+         self.assertEqual(preview['actualSourceCategories'], 255)
+         self.assertEqual(preview['mappings'], len(new['mappings']) - 1)
+-        self.assertEqual(preview['retireCategories'], 1)
++        self.assertEqual(preview['retireCategories'], len(retired_targets))
+         self.assertGreater(preview['updateDescriptions'], 0)
+         self.assertEqual(list(self.db.category_model.find().sort('_id')), categories)
+         catalog = helper.synchronize(self.db, new, self.create, apply=True, previous_data=old)
+@@ -552,9 +553,11 @@
+         self.assertEqual(self.client.get('/api/category-review/catalog', headers=self.headers).status_code, 200)
+         editor = self.client.get('/api/annotator/data/4001', headers=self.headers).get_json()
+         self.assertEqual(sum(c.get('selectable', True) for c in editor['categories']), len(new['targetCategories']))
+-        retired_row = next(c for c in editor['categories'] if c['id'] == retired['id'])
+-        self.assertFalse(retired_row['selectable'])
+-        self.assertTrue(retired_row['annotations'])
++        for retired in retired_targets:
++            retired_row = next(c for c in editor['categories'] if c['id'] == retired['id'])
++            self.assertFalse(retired_row['selectable'])
++            if retired['id'] == saved_target['id']:
++                self.assertTrue(retired_row['annotations'])
+ 
+     @unittest.skipUnless(os.environ.get('COCO_CATEGORY_TEST_BLUEPRINT'), 'Full MySQL export not provided')
+     def test_real_255_category_layout_and_omelet_choice(self):
+--- a/client/src/components/annotator/Category.vue
++++ b/client/src/components/annotator/Category.vue
+@@ -28,6 +28,10 @@
+         >
+           {{ category.name }} ({{ category.annotations.length }})
+         </button>
++        <div v-if="category.metadata && category.metadata.check_annotator && category.metadata.check_annotator.parentName"
++          class="category-parent-note" style="clear: both; padding: 3px 0; font-size: 12px; color: white">
++          上位カテゴリー5：{{ category.metadata.check_annotator.parentName }}
++        </div>
+ 
+         <i
+           class="fa fa-gear category-icon"

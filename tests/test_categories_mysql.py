@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 import pytest
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
@@ -100,8 +100,8 @@ def test_mysql_full_import_and_existing_data_preservation(mysql, tmp_path, route
     assert result.returncode == 0, result.stdout + result.stderr
     categories_before = snapshot(engine, module.metadata.tables)
     assert len(categories_before["source_categories"][1]) == 256
-    assert len(categories_before["food_categories"][1]) == 55
-    assert len(categories_before["category_replacement_mappings"][1]) == 55
+    assert len(categories_before["food_categories"][1]) == 99
+    assert len(categories_before["category_replacement_mappings"][1]) == 97
     repeated = run_cli(url, "--apply")
     assert repeated.returncode == 0, repeated.stdout + repeated.stderr
     assert snapshot(engine, module.metadata.tables) == categories_before
@@ -133,7 +133,8 @@ def test_mysql_full_import_and_existing_data_preservation(mysql, tmp_path, route
     assert extension.returncode == 0, extension.stdout + extension.stderr
     after = snapshot(engine, module.metadata.tables)
     assert len(after["source_categories"][1]) == 256
-    assert len(after["food_categories"][1]) == len(after["category_replacement_mappings"][1]) == 56
+    assert len(after["food_categories"][1]) == 100
+    assert len(after["category_replacement_mappings"][1]) == 98
     assert snapshot(engine, BASE_TABLES) == base_before
 
 
@@ -171,7 +172,7 @@ def test_mysql_database_constraints(mysql):
         connection.execute(mapping.update().where(mapping.c.mapping_id == first["mapping_id"]).values(
             deleted_at=first["created_at"]))
         module.import_data(connection, json.loads((ROOT / "data/categories/categories.json").read_text(encoding="utf-8")))
-        assert connection.execute(text("SELECT COUNT(*) FROM category_replacement_mappings")).scalar_one() == 56
+        assert connection.execute(text("SELECT COUNT(*) FROM category_replacement_mappings")).scalar_one() == 98
 
 
 def test_mysql_lock_prevents_concurrent_import(mysql):
@@ -213,6 +214,98 @@ def test_mysql_dashimaki_patch_preserves_existing_data(mysql, tmp_path):
         result = subprocess.run(command + ['--apply'], env=environment, capture_output=True, text=True, encoding='utf-8', timeout=60)
         assert result.returncode == 0, result.stdout + result.stderr
     after = snapshot(engine, module.metadata.tables)
-    assert len(after['food_categories'][1]) == len(after['category_replacement_mappings'][1]) == 55
+    assert len(after['food_categories'][1]) == 99
+    assert len(after['category_replacement_mappings'][1]) == 97
     assert after['source_categories'] == before['source_categories']
     assert snapshot(engine, BASE_TABLES) == base_before
+
+
+def test_mysql_approved_excel_upgrade_backup_repeat_and_rollback(mysql, tmp_path):
+    """新しいローカル定義と古いDBが共存する、学外作業後の再開を実CLIで検証。"""
+    import hashlib
+    import shutil
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    engine, url = mysql
+    new = json.loads((ROOT / 'data/categories/categories.json').read_text(encoding='utf-8'))
+    old = deepcopy(new)
+    old.pop('additional_classifications', None)
+    old['classifications'] = [r for r in old['classifications'] if r['source_id'] <= 55 or r['source_id'] == 67]
+    for row in old['classifications']:
+        if row['source_id'] in (5, 6, 16, 17, 19, 33):
+            row['target_level'] = 5
+        if row['source_id'] == 67:
+            row['category5_description'] = ''
+    old_path = tmp_path / 'previous.json'
+    old_path.write_text(json.dumps(old, ensure_ascii=False), encoding='utf-8')
+    seeded = run_cli(url, '--data', str(old_path), '--apply', '--create-schema')
+    assert seeded.returncode == 0, seeded.stdout + seeded.stderr
+    base_before = snapshot(engine, BASE_TABLES)
+
+    # 既存作業ファイルを触らず、同じCLI一式を一時ワークスペースへ配置。
+    stage = tmp_path / 'stage'
+    for directory in ('scripts', 'data/categories', 'backend/app/db'):
+        (stage / directory).mkdir(parents=True, exist_ok=True)
+    for name in ('update_category_data.py', 'import_categories.py', 'export_coco_categories.py'):
+        shutil.copy2(ROOT / 'scripts' / name, stage / 'scripts' / name)
+    for relative in ('app/database.py', 'app/db/category_schema.py'):
+        shutil.copy2(ROOT / 'backend' / relative, stage / 'backend' / relative)
+    for name in ('categories.json', 'categories.json.sha256', 'classifications.tsv', 'additional_classifications.tsv', 'source_names.txt'):
+        shutil.copy2(ROOT / 'data/categories' / name, stage / 'data/categories' / name)
+    input_rows = [r for r in new['classifications'] if r['source_id'] != 96] + new['additional_classifications']
+    headers = {'C': 'category1', 'D': 'category2', 'E': 'category3', 'F': 'category4', 'G': 'category5', 'I': 'category6'}
+    def xmlrow(number, cells):
+        return '<row r="{}">{}</row>'.format(number, ''.join(
+            '<c r="{}{}" t="inlineStr"><is><t>{}</t></is></c>'.format(col, number, escape(str(value)))
+            for col, value in cells.items()))
+    xmlrows = [xmlrow(1, headers)]
+    for number, row in enumerate(input_rows, 2):
+        cells = {col: row[key] for col, key in headers.items()}
+        cells.update(H=row['category5_description'], J=row['category6_description'])
+        cells['A' if row['target_level'] == 5 else 'B'] = row['source_id']
+        xmlrows.append(xmlrow(number, cells))
+    excel = tmp_path / 'categories.xlsx'
+    with zipfile.ZipFile(excel, 'w') as archive:
+        archive.writestr('xl/worksheets/sheet1.xml', '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + ''.join(xmlrows) + '</sheetData></worksheet>')
+    environment = os.environ | {'DATABASE_URL': url, 'PYTHONIOENCODING': 'utf-8'}
+    command = [sys.executable, str(stage / 'scripts/update_category_data.py'), '--excel', str(excel),
+               '--approved-through-100', '--previous-data', str(old_path), '--expected-data', str(ROOT / 'data/categories/categories.json')]
+    def run(*arguments):
+        return subprocess.run(command + list(arguments), env=environment, capture_output=True, text=True, encoding='utf-8', timeout=60)
+    before = snapshot(engine, module.metadata.tables)
+    preview = run()
+    assert preview.returncode == 0, preview.stdout + preview.stderr
+    assert snapshot(engine, module.metadata.tables) == before
+    plan_file = tmp_path / 'verification-plan.json'
+    checked = run('--check-db', '--plan-output', str(plan_file))
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert snapshot(engine, module.metadata.tables) == before
+    updated = run('--apply', '--apply-db', '--verified-plan', str(plan_file))
+    assert updated.returncode == 0, updated.stdout + updated.stderr
+    after = snapshot(engine, module.metadata.tables)
+    assert snapshot(engine, BASE_TABLES) == base_before
+    with engine.connect() as connection:
+        assert connection.scalar(select(func.count()).select_from(module.category_replacement_mappings).where(
+            module.category_replacement_mappings.c.deleted_at.is_(None))) == 97
+    backups = list((stage / 'backups').iterdir())
+    assert len(backups) == 1
+    backup = backups[0]
+    assert hashlib.sha256((backup / 'database.json').read_bytes()).hexdigest() == (backup / 'database.json.sha256').read_text()
+    blueprint = json.loads((backup / 'coco-taxonomy.json').read_text(encoding='utf-8'))
+    assert len(blueprint['targetCategories']) == 103
+    assert len(blueprint['mappings']) == 97
+    checked = run('--check-db', '--plan-output', str(plan_file))
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    repeated = run('--apply', '--apply-db', '--verified-plan', str(plan_file))
+    assert repeated.returncode == 0, repeated.stdout + repeated.stderr
+    assert snapshot(engine, module.metadata.tables) == after
+    # 不明な既存DB変更があれば、カテゴリと作業ファイルを変えず停止する。
+    with engine.begin() as connection:
+        connection.execute(module.masters[5].update().where(module.masters[5].c.name == 'ご飯').values(description='予期しない変更'))
+    conflicting = snapshot(engine, module.metadata.tables)
+    files_before = {p.name: p.read_bytes() for p in (stage / 'data/categories').iterdir()}
+    refused = run('--apply', '--apply-db', '--verified-plan', str(plan_file))
+    assert refused.returncode != 0 and '事前検証' in refused.stderr
+    assert snapshot(engine, module.metadata.tables) == conflicting
+    assert {p.name: p.read_bytes() for p in (stage / 'data/categories').iterdir()} == files_before

@@ -3,3 +3,5 @@ data/categories/*.sha256 text eol=lf
 data/categories/*.txt text eol=lf
 data/categories/*.tsv text eol=lf
 sql/006_create_categories.sql text eol=lf
+# Unified patches contain a required context-prefix space on blank lines.
+patches/*.patch text eol=lf whitespace=-blank-at-eol

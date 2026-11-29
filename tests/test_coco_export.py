@@ -39,23 +39,32 @@ def test_export_uses_target_level_and_not_internal_ids(catalog_db):
     with catalog_db.connect() as connection:
         data = exporter.export_blueprint(connection, 'original-food-256-v1', 2)
     assert len(data['sourceCategories']) == 256
-    assert len(data['mappings']) == 55
+    assert len(data['mappings']) == 97
     targets = {row['key']: row for row in data['targetCategories']}
     names = {row['sourceExternalId']: targets[row['targetKey']]['name'] for row in data['mappings']}
-    assert names[5] == 'カツ丼'
-    assert names[6] == 'カレーライス'
+    assert names[5] == '豚カツ丼'
+    assert names[6] == 'ビーフカレー'
     assert names[8] == 'チキンピラフ'
-    assert names[19] == 'サンドウィッチ'
+    assert names[16] == 'チップサンドウィッチ'
+    assert names[17] == 'ハンバーガー'
+    assert names[19] == '食パンのサンドウィッチ'
     assert names[20] == 'うどん'
     assert names[21] == '天ぷらうどん'
     assert names[40] == 'オムレツ'
     assert names[67] == 'だし巻き卵'
     assert 38 not in names
-    assert names[33] == '焼き野菜'
+    assert names[33] == '焼きナス'
     assert names[43] == 'シチュー'
     assert names[54] == 'てんぷら'
     assert names[55] == '唐揚げ'
-    assert len(targets) == 59
+    assert names[96] == 'つけ麺'
+    assert names[100] == 'ゴーヤチャンプル'
+    assert len(targets) == 103
+    by_name = {row['name']: row for row in targets.values()}
+    assert by_name['中華麺']['parentKey'] == by_name['つけ汁']['parentKey'] == by_name['つけ麺']['key']
+    for target in targets.values():
+        if target['parentKey']:
+            assert target['description'].endswith('上位カテゴリー5：' + targets[target['parentKey']]['name'])
     assert len({row['key'] for row in data['targetCategories']}) == len(targets)
     assert all('id' not in row for row in data['targetCategories'])
 

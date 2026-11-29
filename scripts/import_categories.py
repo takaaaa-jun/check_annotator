@@ -70,11 +70,16 @@ def validate(data):
     mapped, paths, descriptions = set(), set(), {}
     required = {"source_id", "target_level", *[f"category{i}" for i in range(1, 7)],
                 "category5_description", "category6_description"}
-    for row in data["classifications"]:
+    classifications = data["classifications"]
+    additional = data.get("additional_classifications", [])
+    if not isinstance(additional, list):
+        raise ValueError("additional_classificationsは配列で指定してください。")
+    for index, row in enumerate(classifications + additional):
+        mapping_row = index < len(classifications)
         if set(row) != required:
             raise ValueError("分類行の列が一致しません。")
         sid, level = row["source_id"], row["target_level"]
-        if type(sid) is not int or sid not in source_ids or sid in mapped:
+        if type(sid) is not int or sid not in source_ids or (mapping_row and sid in mapped):
             raise ValueError("対応表に不明または重複した元カテゴリIDがあります。")
         if type(level) is not int or level not in (5, 6):
             raise ValueError("target_levelは5または6です。")
@@ -97,7 +102,10 @@ def validate(data):
         if not names[5] and row["category6_description"]:
             raise ValueError("category6なしで説明だけ指定されています。")
         paths.add(tuple(names))
-        mapped.add(sid)
+        if mapping_row:
+            mapped.add(sid)
+        elif sid not in mapped:
+            raise ValueError("追加分類に対応する元カテゴリの対応がありません。")
     return {"source_categories": len(source_ids), "food_categories": len(paths),
             "mappings": len(mapped), "unmapped": len(source_ids - mapped)}
 
@@ -116,6 +124,13 @@ def build_bundle():
             "source": {"code": "original-food-256-v1", "name": "元料理カテゴリ256種類", "version": "1"},
             "source_categories": [{"id": i, "name": name} for i, name in enumerate(names, 1)],
             "classifications": rows}
+    extra_path = directory / "additional_classifications.tsv"
+    if extra_path.exists():
+        with extra_path.open(encoding="utf-8", newline="") as file:
+            data["additional_classifications"] = list(csv.DictReader(file, delimiter="\t"))
+        for row in data["additional_classifications"]:
+            row["source_id"] = int(row["source_id"])
+            row["target_level"] = int(row["target_level"])
     validate(data)
     output = directory / "categories.json"
     output.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
@@ -151,10 +166,11 @@ def import_data(connection, data):
     for row in data["source_categories"]:
         source_keys[row["id"]] = insert_or_match(connection, source_categories,
             {"category_source_id": source_id, "external_category_id": row["id"]}, {"name": row["name"]}, now)
+    rows = data["classifications"] + data.get("additional_classifications", [])
     descriptions = {(i, row[f"category{i}"]): row[f"category{i}_description"]
-                    for row in data["classifications"] for i in (5, 6)
+                    for row in rows for i in (5, 6)
                     if row[f"category{i}_description"]}
-    for row in data["classifications"]:
+    for index, row in enumerate(rows):
         ids, codes = {}, []
         for i in range(1, 7):
             name = row[f"category{i}"]
@@ -164,6 +180,8 @@ def import_data(connection, data):
                 {"name": name, "description": descriptions.get((i, name)), "sort_order": 0}, now) if name else None
         food_id = insert_or_match(connection, food_categories,
             {"code": "food-" + digest("/".join(codes))[:24]}, ids, now)
+        if index >= len(data["classifications"]):
+            continue
         # 有効な対応だけ比較。論理削除した旧対応は履歴として保持する。
         insert_or_match(connection, category_replacement_mappings,
             {"source_category_id": source_keys[row["source_id"]], "deleted_at": None},

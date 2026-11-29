@@ -8,6 +8,32 @@ import { demoCatalog, demoImage } from "./fixtures";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("カテゴリ確認画面", () => {
+  it("カテゴリー6の名前で置換し、候補・確認・保存後に親カテゴリー5を表示する", async () => {
+    const catalog = structuredClone(demoCatalog);
+    const current = structuredClone(demoImage);
+    catalog.targetCategories[0] = { ...catalog.targetCategories[0], name: "ハンバーガー", parentName: "サンドウィッチ" };
+    const fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        const payload = JSON.parse(String(init.body));
+        expect(payload.targetCategoryId).toBe(catalog.targetCategories[0].id);
+        current.boxes[0] = { ...current.boxes[0], categoryId: payload.targetCategoryId, revision: "saved-hamburger" };
+        return { ok: true, json: async () => structuredClone(current.boxes[0]) };
+      }
+      return { ok: true, json: async () => structuredClone(url.endsWith("/catalog") ? catalog : current) };
+    });
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    render(<CategoryWorkbench imageId={4001} embedded />);
+    const row = (await screen.findByRole("button", { name: "#90001" })).closest("tr")!;
+    expect(within(row).getByText("ハンバーガー")).toBeInTheDocument();
+    expect(within(row).getByText("上位カテゴリー5：サンドウィッチ")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "置き換えを確認" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("上位カテゴリー5：サンドウィッチ");
+    await user.click(screen.getByRole("button", { name: "この1件を置き換える" }));
+    await waitFor(() => expect(within(row).getByRole("button", { name: "置換済み" })).toBeDisabled());
+    expect(within(row).getAllByText("上位カテゴリー5：サンドウィッチ")).toHaveLength(2);
+    expect(current.boxes[1]).toEqual(demoImage.boxes[1]);
+  });
   it.each([101, 104])("omeletは明示選択と確認後だけ候補%sへ置換する", async (targetId) => {
     const current = structuredClone(demoImage);
     const multi = structuredClone(demoCatalog);
