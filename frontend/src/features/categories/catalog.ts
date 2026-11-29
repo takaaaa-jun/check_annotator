@@ -19,7 +19,12 @@ function categories(value: unknown): Category[] {
     if (typeof data.name !== "string" || !data.name.trim()) throw new Error("カテゴリ名が空です。");
     const aliases = data.aliases ?? [];
     if (!Array.isArray(aliases) || aliases.some((alias) => typeof alias !== "string")) throw new Error("別名は文字列の配列で指定してください。");
-    return { id, name: data.name.trim(), aliases: aliases as string[] };
+    for (const key of ["parentName", "description"] as const) {
+      if (data[key] !== undefined && typeof data[key] !== "string") throw new Error("カテゴリの親名称・説明は文字列で指定してください。");
+    }
+    return { id, name: data.name.trim(), aliases: aliases as string[],
+      ...(typeof data.parentName === "string" ? { parentName: data.parentName.trim() } : {}),
+      ...(typeof data.description === "string" ? { description: data.description } : {}) };
   });
 }
 export function parseCatalog(value: unknown): Catalog {

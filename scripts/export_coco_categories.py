@@ -12,7 +12,7 @@ from app.db.category_schema import (category_sources, source_categories, masters
                                     food_categories, category_replacement_mappings)  # noqa: E402
 
 
-def export_blueprint(connection, source_code, dataset_id, dataset_name='food_detection'):
+def export_blueprint(connection, source_code, dataset_id, dataset_name='food_detection', *, include_parent_notes=True):
     if type(dataset_id) is not int or dataset_id <= 0:
         raise ValueError('dataset-idは正の整数が必要です。')
     source = connection.execute(select(category_sources).where(
@@ -38,6 +38,9 @@ def export_blueprint(connection, source_code, dataset_id, dataset_name='food_det
             key = f"{i}:{row['code']}"
             parent = f"5:{master_rows[5][food['category5_id']]['code']}" if i == 6 else None
             target = {'key': key, 'name': row['name'], 'description': row['description'] or '', 'parentKey': parent}
+            if i == 6 and include_parent_notes:
+                note = '上位カテゴリー5：' + master_rows[5][food['category5_id']]['name']
+                target['description'] = '\n'.join(filter(None, (target['description'], note)))
             if key in targets and targets[key] != target:
                 raise ValueError('同一category6に複数の親があります。COCO向け分類を確定してください。')
             targets[key] = target

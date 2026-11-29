@@ -1,4 +1,4 @@
-export type Category = { id: number; name: string; aliases: string[] };
+export type Category = { id: number; name: string; aliases: string[]; parentName?: string; description?: string };
 export type Catalog = {
   version: string;
   datasetId: number;

@@ -11,6 +11,9 @@ import type { Catalog, CategoryAdapter, ImageReview, ReviewBox } from "./types";
 const button = "min-h-11 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 font-semibold text-blue-900 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-40";
 const field = "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2";
 function message(error: unknown) { return error instanceof Error ? error.message : "処理に失敗しました。"; }
+function ParentNote({ name }: { name?: string }) {
+  return name ? <span className="mt-1 block text-sm font-normal text-slate-600">上位カテゴリー5：{name}</span> : null;
+}
 
 export function CategoryWorkbench({ imageId, embedded = false }: { imageId?: number; embedded?: boolean } = {}) {
   const [mode, setMode] = useState<"demo" | "live">(embedded ? "live" : "demo");
@@ -131,6 +134,7 @@ export function CategoryWorkbench({ imageId, embedded = false }: { imageId?: num
   const selected = image?.boxes.find((box) => box.id === selectedId);
   const originalName = (box: ReviewBox) => catalog?.sourceCategories.find((c) => c.id === box.originalCategoryId)?.name ?? (image ? categoryName(image, catalog, box.originalCategoryId) : `カテゴリ #${box.originalCategoryId}`);
   const currentName = (box: ReviewBox) => image ? categoryName(image, catalog, box.categoryId) : `カテゴリ #${box.categoryId}`;
+  const parentName = (id: number) => catalog?.targetCategories.find((category) => category.id === id)?.parentName;
   const confirmedTarget = catalog && confirmation ? candidateCategories(catalog, confirmation).find((category) => category.id === confirmationTargetId) : undefined;
   const targetFor = (box: ReviewBox) => {
     if (!catalog) return undefined;
@@ -182,7 +186,7 @@ export function CategoryWorkbench({ imageId, embedded = false }: { imageId?: num
           <h2 id="assigned-categories" className="text-lg font-bold">COCO Annotatorで付与済みのカテゴリ</h2>
           <p className="text-sm text-slate-600">追加・手動変更はCOCO Annotatorで行い、保存してください。この画面は保存済みの内容を参照します。</p>
           <ul className="max-h-96 space-y-2 overflow-y-auto">
-            {Array.from(new Set(image.boxes.map((box) => box.categoryId))).map((id) => <li key={id} className="flex items-center justify-between gap-3 rounded-lg border p-3"><span className="font-bold">{categoryName(image, catalog, id)} <span className="text-sm font-normal">#{id}</span></span><span>{image.boxes.filter((box) => box.categoryId === id).length}件</span></li>)}
+            {Array.from(new Set(image.boxes.map((box) => box.categoryId))).map((id) => <li key={id} className="flex items-center justify-between gap-3 rounded-lg border p-3"><span className="font-bold">{categoryName(image, catalog, id)}<ParentNote name={parentName(id)} /> <span className="text-sm font-normal">#{id}</span></span><span>{image.boxes.filter((box) => box.categoryId === id).length}件</span></li>)}
           </ul>
           {image.boxes.length === 0 && <p>付与済みのカテゴリはありません。</p>}
           <p className="text-sm text-slate-600">{mode === "live" ? "表示中は5秒ごと、この画面に戻ったとき、または「再読み込み」で保存済みの変更を確認します。" : "仮データで参照と置換を確認できます。実データへの変更は行いません。"}</p>
@@ -194,7 +198,7 @@ export function CategoryWorkbench({ imageId, embedded = false }: { imageId?: num
         <table className="w-full text-left"><thead><tr>{["ボックス", "元カテゴリ", "現在のカテゴリ", "対応する新カテゴリ", "操作"].map((heading) => <th key={heading} className="border-b p-3">{heading}</th>)}</tr></thead>
           <tbody>{image.boxes.map((box) => { const target = targetFor(box); const candidates = catalog ? candidateCategories(catalog, box) : []; const requiresChoice = catalog?.mappings.find((mapping) => mapping.sourceCategoryId === box.originalCategoryId)?.requiresChoice; return <tr key={box.id} className={box.id === selectedId ? "bg-blue-50" : ""}>
             <td className="border-b p-3"><button className="font-bold text-blue-800 underline" onClick={() => setSelectedId(box.id)}>#{box.id}</button><p className="text-xs text-slate-500">{box.bbox.join(", ")}</p></td>
-            <td className="border-b p-3">{originalName(box)}</td><td className="border-b p-3">{currentName(box)}</td><td className="border-b p-3">{requiresChoice ? <label className="grid gap-2"><span className="text-sm">内容を見て置換先を選択</span><select aria-label={`ボックス${box.id}の置換先`} className={field} value={target?.id ?? ""} disabled={busy || box.categoryId !== box.originalCategoryId || box.isBox === false} onChange={(event) => { if (catalog) setChoices((previous) => ({ ...previous, [box.id]: { targetId: Number(event.target.value), revision: box.revision, catalogVersion: catalog.version } })); }}><option value="">置換先を選択してください</option>{candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label> : target?.name ?? "対応未設定"}</td>
+            <td className="border-b p-3">{originalName(box)}</td><td className="border-b p-3">{currentName(box)}<ParentNote name={parentName(box.categoryId)} /></td><td className="border-b p-3">{requiresChoice ? <label className="grid gap-2"><span className="text-sm">内容を見て置換先を選択</span><select aria-label={`ボックス${box.id}の置換先`} className={field} value={target?.id ?? ""} disabled={busy || box.categoryId !== box.originalCategoryId || box.isBox === false} onChange={(event) => { if (catalog) setChoices((previous) => ({ ...previous, [box.id]: { targetId: Number(event.target.value), revision: box.revision, catalogVersion: catalog.version } })); }}><option value="">置換先を選択してください</option>{candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}</select></label> : target?.name ?? "対応未設定"}<ParentNote name={target?.parentName} /></td>
             <td className="border-b p-3"><button className={button} disabled={busy || box.isBox === false || !target || box.categoryId !== box.originalCategoryId || target.id === box.categoryId} onClick={() => { if (target) { setSelectedId(box.id); setConfirmationTargetId(target.id); setConfirmation(structuredClone(box)); } }}>{box.categoryId !== box.originalCategoryId || target?.id === box.categoryId ? "置換済み" : "置き換えを確認"}</button></td>
           </tr>; })}</tbody>
         </table>
@@ -204,6 +208,7 @@ export function CategoryWorkbench({ imageId, embedded = false }: { imageId?: num
         <section role="alertdialog" aria-modal="true" aria-labelledby="replacement-title" aria-describedby="replacement-description" className="w-full max-w-lg space-y-5 rounded-2xl bg-white p-6 shadow-xl">
           <h2 id="replacement-title" className="text-xl font-bold">このボックスを置き換えますか？</h2>
           <p id="replacement-description">画像 {image?.imageId}・ボックス #{confirmation.id} の「{currentName(confirmation)}」を「{confirmedTarget.name}」へ置き換えます。座標と元カテゴリを保持し、他のボックスは変更しません。</p>
+          <ParentNote name={confirmedTarget.parentName} />
           <p>座標：{confirmation.bbox.join(", ")}</p>
           {mode === "demo" && <p className="text-amber-800">テスト操作です。実データは変更しません。</p>}
           <div className="flex justify-end gap-3"><button autoFocus disabled={busy} className={button} onClick={() => setConfirmation(null)} onKeyDown={(event) => { if (event.key === "Tab" && event.shiftKey) { event.preventDefault(); document.getElementById("confirm-replacement")?.focus(); } }}>キャンセル</button><button id="confirm-replacement" disabled={busy} className={button} onClick={replace} onKeyDown={(event) => { if (event.key === "Tab" && !event.shiftKey) { event.preventDefault(); if (event.currentTarget.previousElementSibling instanceof HTMLElement) event.currentTarget.previousElementSibling.focus(); } }}>この1件を置き換える</button></div>
