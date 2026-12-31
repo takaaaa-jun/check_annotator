@@ -46,10 +46,11 @@ docker compose run --rm --no-deps -v "$PWD:/source:ro" \
 docker compose run --rm --no-deps -v "$PWD:/source:ro" \
   backend python /source/scripts/add_dashimaki_category.py --apply
 
+mkdir -p data/transfer/categories
 docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/source" \
   backend python /source/scripts/export_coco_categories.py \
   --dataset-id 2 --dataset-name food_detection \
-  --output /source/imports/categories/coco-taxonomy.json
+  --output /source/data/transfer/categories/coco-taxonomy.json
 ```
 
 出力の期待値：sourceCategories=256、targetCategories=46、mappings=42。
@@ -57,7 +58,7 @@ docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/source" \
 
 ```bash
 mkdir -p /srv/coco-annotator/datasets/.category-review
-cp /srv/check_annotator/imports/categories/coco-taxonomy.json \
+cp /srv/check_annotator/data/transfer/categories/coco-taxonomy.json \
   /srv/coco-annotator/datasets/.category-review/taxonomy.json
 docker compose up -d --no-deps backend frontend
 ```

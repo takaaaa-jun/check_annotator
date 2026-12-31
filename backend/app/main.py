@@ -1,4 +1,3 @@
-from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI
@@ -17,6 +16,7 @@ from app.api.routers.tasks import (
     router as tasks_router,
 )
 from app.api.routers.management import router as management_router
+from app.api.routers.category_admin import router as category_admin_router
 from app.api.routers.users import (
     router as users_router,
 )
@@ -40,25 +40,10 @@ from app.core.exceptions import (
     user_not_found_exception_handler,
     validation_exception_handler,
 )
-from app.mock.startup import (
-    initialize_mock_database,
-)
-
 
 logger = logging.getLogger(__name__)
 
-
-@asynccontextmanager
-async def lifespan(
-    _app: FastAPI,
-):
-    initialize_mock_database()
-    yield
-
-
-app = FastAPI(
-    lifespan=lifespan,
-)
+app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
@@ -117,6 +102,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(tasks_router)
 app.include_router(management_router)
+app.include_router(category_admin_router)
 
 
 @app.get("/health")

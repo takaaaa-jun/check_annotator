@@ -9,6 +9,12 @@ from app.database import (
 )
 
 
+@pytest.mark.parametrize("mode", ["mock", "invalid"])
+def test_rejects_obsolete_data_mode_before_connecting(mode: str) -> None:
+    with pytest.raises(RuntimeError, match="APP_DATA_MODE"):
+        build_database_url({"APP_DATA_MODE": mode, "DATABASE_URL": "sqlite://"})
+
+
 def test_build_database_url_escapes_credentials() -> None:
     database_url = build_database_url(
         {

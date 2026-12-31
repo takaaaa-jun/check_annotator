@@ -1,7 +1,107 @@
 name: check-annotator
 
-# Default entry point: production services connected to MySQL.
-include:
-  - path:
-      - docker-compose.base.yaml
-      - docker-compose.prod.yaml
+services:
+  mysql:
+    profiles: [mysql]
+    image: mysql:8.0.46
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-}
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes: [mysql-data:/var/lib/mysql]
+    networks: [app-network]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      retries: 24
+
+  backend:
+    depends_on:
+      mysql:
+        condition: service_healthy
+        required: false
+    image: check-annotator-backend:${IMAGE_TAG:-production}
+    restart: unless-stopped
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    environment:
+      APP_ENV: production
+      APP_DATA_MODE: database
+      CATEGORY_PUBLISH_TOKEN: ${CATEGORY_PUBLISH_TOKEN:-}
+      CATEGORY_REVIEW_DATASET_ID: ${CATEGORY_REVIEW_DATASET_ID:-}
+      CATEGORY_DATASET_NAME: ${CATEGORY_DATASET_NAME:-food_detection}
+
+      DATABASE_URL: ${DATABASE_URL:-}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+
+      DB_SSL_CA: ${DB_SSL_CA:-}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:-5}
+      DB_POOL_RECYCLE: ${DB_POOL_RECYCLE:-1800}
+    networks:
+      app-network: {}
+      shared-gateway-net:
+        aliases:
+          - check_annotator-backend
+          - local-check-api
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request;
+          urllib.request.urlopen('http://localhost:8000/health/database')
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    image: check-annotator-frontend:${IMAGE_TAG:-production}
+    restart: unless-stopped
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+    environment:
+      PORT: "80"
+      HOSTNAME: "0.0.0.0"
+      INTERNAL_API_URL: ${INTERNAL_API_URL:-http://check_annotator-backend:8000}
+      NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/check_annotator}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      app-network: {}
+      shared-gateway-net:
+        aliases:
+          - check_annotator-frontend
+          - local-check-ui
+    expose:
+      - "80"
+
+networks:
+  app-network:
+    driver: bridge
+    internal: ${INTERNAL_NETWORK:-false}
+  shared-gateway-net:
+    external: true
+    name: ${GATEWAY_NETWORK:-shared-gateway-net}
+
+volumes:
+  mysql-data:
+    external: true
+    name: annotator-replica_mysql-data

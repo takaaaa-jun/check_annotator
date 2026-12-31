@@ -245,11 +245,11 @@ def test_mysql_approved_excel_upgrade_backup_repeat_and_rollback(mysql, tmp_path
 
     # 既存作業ファイルを触らず、同じCLI一式を一時ワークスペースへ配置。
     stage = tmp_path / 'stage'
-    for directory in ('scripts', 'data/categories', 'backend/app/db'):
+    for directory in ('scripts', 'data/categories', 'backend/app/db', 'backend/app/services'):
         (stage / directory).mkdir(parents=True, exist_ok=True)
     for name in ('update_category_data.py', 'import_categories.py', 'export_coco_categories.py'):
         shutil.copy2(ROOT / 'scripts' / name, stage / 'scripts' / name)
-    for relative in ('app/database.py', 'app/db/category_schema.py'):
+    for relative in ('app/database.py', 'app/db/category_schema.py', 'app/services/category_export.py'):
         shutil.copy2(ROOT / 'backend' / relative, stage / 'backend' / relative)
     for name in ('categories.json', 'categories.json.sha256', 'classifications.tsv', 'additional_classifications.tsv', 'source_names.txt'):
         shutil.copy2(ROOT / 'data/categories' / name, stage / 'data/categories' / name)

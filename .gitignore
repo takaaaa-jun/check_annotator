@@ -6,17 +6,40 @@ backups/
 !.env.example
 *.zip
 
-
-frontend/node_modules/
-frontend/.next/
-
-backend/**/__pycache__/
-backend/**/*.py[cod]
-backend/.pytest_cache/
+__pycache__/
+*.py[cod]
 .venv-categories/
-scripts/__pycache__/
-tests/__pycache__/
 .pytest_cache/
-imports/categories/
-.tmp-category-mysql/
+tests/fixtures/previous-taxonomy.json
+tests/fixtures/taxonomy.json
+.tmp-*/
+outputs/
 data/*
+
+# Frontend dependencies
+/frontend/node_modules
+/frontend/.pnp
+/frontend/**/.pnp.*
+/frontend/.yarn/*
+!/frontend/.yarn/patches
+!/frontend/.yarn/plugins
+!/frontend/.yarn/releases
+!/frontend/.yarn/versions
+
+# Frontend builds and tests
+/frontend/coverage
+/frontend/.next/
+/frontend/out/
+/frontend/build
+/frontend/**/*.tsbuildinfo
+/frontend/**/next-env.d.ts
+
+# Frontend local files and logs
+/frontend/**/.DS_Store
+/frontend/**/*.pem
+/frontend/**/.env*
+/frontend/**/.vercel
+/frontend/**/npm-debug.log*
+/frontend/**/yarn-debug.log*
+/frontend/**/yarn-error.log*
+/frontend/**/.pnpm-debug.log*
