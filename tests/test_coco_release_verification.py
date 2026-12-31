@@ -28,7 +28,7 @@ def release_db():
     db = client[name]
     backend = Path(configured)
     helper = gate.load_helper(backend)
-    release = ROOT / 'imports/categories/through-100-20261129'
+    release = ROOT / 'tests/fixtures'
     old = json.loads((release / 'previous-taxonomy.json').read_text(encoding='utf-8'))
     new = json.loads((release / 'taxonomy.json').read_text(encoding='utf-8'))
     db.category_model.insert_many([dict(_id=r['externalId'], name=r['name'], creator='legacy-' + str(r['externalId']),

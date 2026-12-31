@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ManagementPage } from "./management-page";
+import { demoCatalog, demoImage } from "../categories/fixtures";
 import { getCurrentUser } from "@/src/lib/api/auth";
 import { getAdminOverview, getCommentActivity, getAssignmentRanges, type CommentActivity } from "@/src/lib/api/management";
 import { createTaskComment, getTaskComments } from "@/src/lib/api/tasks";
@@ -23,9 +24,44 @@ beforeEach(() => {
   vi.mocked(getTaskComments).mockResolvedValue({ task_id: 5, comments: [comment], pagination });
   vi.mocked(createTaskComment).mockResolvedValue({ ...comment, comment_id: 22, user_id: 4, user_name: "admin-user", parent_id: 21, content: "クロワッサンを選択してください" });
 });
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("管理者と作業者のコメント確認", () => {
+  it.each([true, false])("返信の下書きを保ちながらコメントごとの画像のカテゴリを確認する（管理者=%s）", async (admin) => {
+    const user = userEvent.setup();
+    const fetch = vi.fn(async (url: string) => Response.json(url.endsWith("/catalog") ? demoCatalog : { ...demoImage, imageId: 168 }));
+    vi.stubGlobal("fetch", fetch);
+    vi.mocked(getCommentActivity).mockResolvedValue({
+      comments: [{ ...comment, comment_id: 22 }, { ...comment, image_id: 168 }],
+      pagination: { ...pagination, total: 2 },
+    });
+    render(<ManagementPage admin={admin} />);
+    const buttons = await screen.findAllByRole("button", { name: "カテゴリ確認" });
+    expect(fetch).not.toHaveBeenCalled();
+    await user.click(screen.getAllByRole("button", { name: "このコメントに返信" })[1]);
+    await user.type(await screen.findByLabelText("コメント #21 へ返信"), "下書き");
+    await user.click(buttons[1]);
+    const panel = screen.getByRole("region", { name: "画像168のカテゴリ確認" });
+    expect(await within(panel).findByRole("button", { name: "#90001" })).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/images/168"))).toBe(true);
+    await user.click(screen.getByRole("button", { name: "カテゴリ確認を閉じる" }));
+    expect(panel).not.toBeInTheDocument();
+    expect(screen.getByLabelText("コメント #21 へ返信")).toHaveValue("下書き");
+    expect(createTaskComment).not.toHaveBeenCalled();
+  });
+  it.each([true, false])("同じグループでも各コメントの画像をCOCOで開く（管理者=%s）", async (admin) => {
+    vi.mocked(getCommentActivity).mockResolvedValue({
+      comments: [comment, { ...comment, comment_id: 22, task_id: 6, image_id: 168 }],
+      pagination: { ...pagination, total: 2 },
+    });
+    render(<ManagementPage admin={admin} />);
+    const links = await screen.findAllByText("画像を開く");
+    expect(links).toHaveLength(2);
+    [105, 168].forEach((id, index) => {
+      expect(links[index]).toHaveAttribute("href", `/coco-annotator/?image=${id}#/annotate/${id}`);
+      expect(links[index]).toHaveAttribute("target", "coco-annotator");
+    });
+  });
   it("管理者に作業者の進捗・未返信コメントを表示し、元コメントへ返信する", async () => {
     const user = userEvent.setup();
     render(<ManagementPage admin />);

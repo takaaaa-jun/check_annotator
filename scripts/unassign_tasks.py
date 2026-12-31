@@ -53,19 +53,15 @@ def unassign(connection, backup_path, expected_count, target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=["server", "preview"], required=True)
+    parser.add_argument("--target", choices=["server"], required=True)
     parser.add_argument("--expected-count", type=int, required=True)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--backup-dir", type=Path, default=Path(__file__).resolve().parents[1] / "backups")
     args = parser.parse_args()
     from sqlalchemy import text
     from app.database import engine
-    import os
-    if args.target == "server":
-        if engine.url.drivername != "mysql+pymysql" or engine.url.host != "133.35.129.9" or engine.url.database != "check_annotator":
-            raise RuntimeError("接続先が指定のサーバーDBと一致しません。")
-    elif engine.dialect.name != "sqlite" or os.getenv("APP_DATA_MODE") != "mock" or not str(engine.url.database).endswith("admin-preview.db"):
-        raise RuntimeError("接続先が専用のローカル仮データDBと一致しません。")
+    if engine.url.drivername != "mysql+pymysql" or engine.url.host != "133.35.129.9" or engine.url.database != "check_annotator":
+        raise RuntimeError("接続先が指定のサーバーDBと一致しません。")
     with engine.connect() as connection:
         count = connection.execute(text("SELECT COUNT(*) FROM `groups` WHERE deleted_at IS NULL AND user_id IS NOT NULL")).scalar_one()
     print(json.dumps({"target": args.target, "assigned_groups": count, "apply": args.apply}, ensure_ascii=False))

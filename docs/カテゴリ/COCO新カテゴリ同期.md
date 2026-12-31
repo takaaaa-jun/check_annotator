@@ -41,11 +41,12 @@ COCO側：`backend/scripts/sync_categories.py`、同期ヘルパー、置換・�
 
 ```bash
 cd /srv/check_annotator
+mkdir -p data/transfer/categories
 docker compose build backend
 docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/source" \
   backend python /source/scripts/export_coco_categories.py \
   --dataset-id 2 --dataset-name food_detection \
-  --output /source/imports/categories/coco-taxonomy.json
+  --output /source/data/transfer/categories/coco-taxonomy.json
 ```
 
 期待する件数はsourceCategories=256、targetCategories=45、mappings=41。
@@ -55,7 +56,7 @@ docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD:/source" \
 
 ```bash
 mkdir -p /srv/coco-annotator/datasets/.category-review
-cp /srv/check_annotator/imports/categories/coco-taxonomy.json \
+cp /srv/check_annotator/data/transfer/categories/coco-taxonomy.json \
   /srv/coco-annotator/datasets/.category-review/taxonomy.json
 ```
 

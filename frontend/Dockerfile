@@ -1,27 +1,16 @@
-FROM node:22-alpine AS base
+ARG NODE_RUNTIME=node:22-alpine
+FROM node:22-alpine AS builder
 
 WORKDIR /workspace/frontend
 
 COPY package.json package-lock.json ./
 RUN npm ci
 
-
-FROM base AS development
-
-COPY . .
-
-EXPOSE 3000
-
-CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
-
-
-FROM base AS builder
-
 COPY . .
 RUN npm run build
 
 
-FROM node:22-alpine AS production
+FROM ${NODE_RUNTIME} AS production
 
 WORKDIR /app
 

@@ -1,1 +1,0 @@
-"""Development-only mock database support."""

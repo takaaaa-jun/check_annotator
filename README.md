@@ -1,61 +1,61 @@
-# アノテーションを行うときに，進捗管理を行うWebアプリケーション
+# Check Annotator
 
-## 目的
+画像ごとのアノテーション進捗、担当グループ、コメントと返信を管理する。画像の編集とカテゴリの反映は COCO Annotator と連携する。
 
-- 複数人でアノテーションを行う場合，完了紙官僚化の進捗共有や各画像に対して変更したのかどうか，アノテーションルールの共有など，口頭のコミュニケーションでは共有が難しい場面がある．そこで，アノテーションの作業進捗を管理できるダッシュボードを作成することで，誰でも進捗管理が簡単に行えるアプリの構築を目指す．
+## 目的別の手順
 
-## 機能要件
+| 作業 | 参照先 |
+| --- | --- |
+| ローカルで起動する | [環境構築](docs/環境構築.md) |
+| 担当を割り当て、コメントに返信する | [管理者画面と返信確認](docs/管理者画面と返信確認.md) |
+| 画像のカテゴリを確認・置換する | [カテゴリ連携](docs/カテゴリ/カテゴリ連携.md) |
+| カテゴリを編集して COCO に反映する | [カテゴリ管理画面](docs/カテゴリ/カテゴリ管理画面.md) |
+| DB を初期構築する | [DB初期化](docs/DB初期化.md)・[カテゴリDB導入](docs/カテゴリ/カテゴリDB導入.md) |
+| 実装を確認する | [仕様書](docs/仕様書/)・[CheckとCOCOの連携](docs/仕様書/CheckとCOCOの連携.md) |
 
-- クライアントサイド
-  - ユーザ側
-    - ※/check_annotator/から始まる
-    - /login -> ログインページ（ユーザ名とパスワード）
-    - /my_page/{user_id} -> マイページのダッシュボード(アノテーションの進捗管理可能)
-    - my_page/{user_id}/task_list -> 各アノテーションタスクを表示する画面
-    - my_page/{user_id}/task/{group_id} -> アノテーションの作業進捗管理の詳細画面(状態管理やコメント入力欄)
-    - 状態毎のフィルタ
-  - 管理側
-    - /adminpage/task_list -> 全てのアノテーションタスクの管理画面
-    - admin/task/{group_id}/{image_id}/post -> コメント返信の入力欄
-- サーバサイド
-  - ユーザ側
-    - GET /user -> ユーザ情報の取得と認証
-    - POST /user -> ユーザの登録
-    - GET /my_page/{user_id} -> マイページ情報の取得
-    - GET my_page/{user_id}/task_list -> ダッシュボード上に表示
-    - GET my_page/{user_id}/task/{group_id} -> 各タスクの詳細
-    - POST my_page/{user_id}/task/{group_id}/{image_id}/post -> 状態とコメントの送信
-  - 管理者側
-    - GEt /adminpage -> 管理者画面
-    - GEt /adminpage/task_list -> ダッシュボード上に表表示
-    - POST admin/task/{group_id}/{image_id}/post -> コメントの送信
+## ディレクトリ構成
 
-## 非機能要件
+| 場所 | 用途 |
+| --- | --- |
+| `backend/`、`frontend/` | Check の API と画面 |
+| `scripts/`、`sql/` | データ管理と DB 定義 |
+| `tests/`、`docs/` | テストと手順書 |
+| `data/` | ローカルデータと取り込み用ファイル |
+| `backups/` | 復旧用データと過去の作業記録（Git 管理外） |
 
-- ページが遷移して表示が完了するまでは1秒以内(最大10人のアクセスを想定) [1]
-- コメント入力以外はクリック操作のみで作業が完了
-- 1日1回決まった時刻にバックアップを行う（作業後に簡単に自動バックアップを停止できること）
-- コメントを送ったら管理者に通知
+カテゴリ移行テストの `tests/fixtures/previous-taxonomy.json` と `tests/fixtures/taxonomy.json` は Git 管理外。必要な場合は保管済みの `backups/imports/categories/through-100-20261129/` または同名の配布 ZIP からこの2ファイルをコピーする。旧配布物と検証記録は `backups/imports/` に保管する。
 
-## 参考にしたサイト
+## 開発とサーバー反映
 
-- [1] [Webサイトの応答時間](https://u-site.jp/alertbox/20100621_response-times)
+Check、COCO、Gateway は各リポジトリ直下の `compose.yaml` をローカルとサーバーで共用する。接続先と認証情報は各 PC の `.env` に置き、Git に含めない。
 
-## 技術スタック
+### ローカルで開発する
 
-- 画像データだけで約3万件あるので，高速に処理を行える言語
+[ローカル複製環境](docs/環境構築.md)を準備済みの PC では、変更したアプリのディレクトリで実行する。
 
-- クライアントサイド
-  - language: TypeScript
-  - framework: Next.js
-  - library: react
-- サーバサイド
-  - language: Python
-  - framework: FastAPI
-- DB
-  - language: MySQL
+```sh
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+```
 
-## 環境設定
+[Check](http://localhost/check_annotator/login) と [COCO](http://localhost/coco-annotator/) で動作確認後、対象の変更をコミットして `git push` する。初回の構成切り替えは COCO、Check、Gateway の順で実施する。
+
+ローカルの Check は `COMPOSE_PROFILES=mysql` と `DB_HOST=mysql` を使い、既存の外部ボリュームを参照する。DB はホストに公開しない。サーバー用の設定例でローカルの `.env` を上書きしない。
+
+過去の調査・移行記録は `backups/docs/`、作業者別の出力は `backups/outputs/` に保存する。旧検証用 DB とログは `backups/legacy-validation/validation-records.zip` にまとめた。いずれも Git 管理外。
+
+## テスト
+
+| 実行場所 | コマンド |
+| --- | --- |
+| `frontend/` | `npm ci` の後に `npm test` と `npm run typecheck` |
+| `backend/` | `python -m pytest tests -q` |
+| リポジトリ直下 | `python -m pytest tests -q` |
+
+フロントエンドは Next.js と TypeScript、バックエンドは FastAPI と MySQL を使う。Python の依存関係は `backend/requirements.txt` を参照。外部 DB を使う移行テストは専用の検証環境を指定した場合のみ実行する。
+
+## サーバーの環境設定
 
 `.env.example` を `.env` へコピーし、接続先に合わせて次の値を設定する。
 
@@ -74,85 +74,9 @@
 
 バックエンドの稼働だけを確認する場合は `GET /health`、データベースへの疎通まで確認する場合は `GET /health/database` を使用する。Docker Composeのヘルスチェックは後者を使用するため、MySQLへ接続できないバックエンドは正常状態にならない。
 
-## 開発とサーバー反映の方針
-
-ローカルで開発・確認し、サーバーにはGitで確定した変更をcloneまたはpullして本番用Composeで反映する。サーバーで開発用Composeを起動する必要はない。開発用Composeはローカルのホットリロードと動作確認に使用するため残す。
-
-APIのURLと処理は共通にし、backendが使うデータ元を切り替える。ブラウザからDBへ直接接続する構成にはしない。
-
-| 実行場所・用途 | Composeの指定順 | データ元 | ブラウザのアクセス先 |
-| --- | --- | --- | --- |
-| ローカル・DB確認 | 共通 → dev | `.env`に指定したサーバーのMySQL | `http://localhost/check_annotator/login` |
-| ローカル・モック確認 | 共通 → dev → mock | JSONから初期化した専用SQLite | 同上 |
-| サーバー配信 | compose.yaml（共通 → prod） | サーバー用`.env`に指定したMySQL | `http://<サーバー>/check_annotator/login` |
-
-`.env`は各環境に個別に用意する。DB確認には`DB_HOST`・`DB_PORT`・`DB_NAME`・`DB_USER`・`DB_PASSWORD`を設定する。`DATABASE_URL`が設定されている場合はそちらが優先される。サーバーDBへ接続するローカル環境では、そのサーバーに届くホスト名またはIPを指定する。DBモードでの更新操作は接続先DBへ保存されるため、開発用DBを使用する。
-
-認証用の`AUTH_SECRET_KEY`はモックでも必要。秘密値を含む`.env`はGitへ登録せず、サーバーにも別途作成する。サーバーでは`APP_ENV=production`・`APP_DATA_MODE=database`とし、`CORS_ORIGINS`を実際にブラウザで開くオリジンへ合わせる。
-
-## 簡単な起動・停止
-
-Docker Compose 2.20.0以降を使用する。Docker Desktopとgatewayを先に起動し、各環境に`.env`を用意する。
-
-```powershell
-# 本番用（MySQL）: compose.yamlが共通＋本番設定を読み込む
-# 初回はイメージが自動ビルドされる
-docker compose up -d
-
-# モック用（SQLite・ホットリロード）
-docker compose -f compose.mock.yaml up -d
-
-# 本番用のログ確認・停止
-docker compose logs --tail 100 backend frontend
-docker compose down
-
-# モック用のログ確認・停止
-docker compose -f compose.mock.yaml logs --tail 100 backend frontend
-docker compose -f compose.mock.yaml down
-```
-
-`-mock`はDocker Composeに存在しないため、モック用ファイルを`-f`で指定する。本番・モックは同じプロジェクト名とサービス名を使用し、コマンドを切り替えると同じアプリが再作成される。同時には起動しない。両モードのイメージ名を分け、開発用イメージが本番で使われることを防いでいる。コード更新・依存関係変更後は`up -d --build`で再ビルドする。`down -v`はモックの保存データも削除するため通常は使用しない。
-
-本番用は`APP_ENV=production`・`APP_DATA_MODE=database`を固定する。モック用は開発モードと専用SQLiteを固定する。開発支援用の`workspace`サービスは`workspace`プロファイルに分離し、通常の起動では開始しない。Dev Containerでの明示的な起動は引き続き利用できる。
-
-## ローカルで起動する（PowerShell）
-
-Docker Desktopとgatewayを先に起動する。共有ネットワーク`shared-gateway-net`はgatewayと共通で使用する。gatewayが起動済みなら、アプリのリポジトリのルートで以下を実行する。
-
-```powershell
-# モックデータで開発する（初回・依存関係変更時は-Build）
-.\scripts\dev-compose.ps1 -Mock -Build
-
-# サーバーDBで確認する（接続先は.envで指定）
-.\scripts\dev-compose.ps1 -Build
-```
-
-起動後は`http://localhost/check_annotator/login`へアクセスする。コードの変更は開発サーバーへ反映される。ローカルでもgatewayを経由し、ホストで公開するのはgatewayの80番のみとする。開発用・本番用ともfrontendは内部80番、backendは内部8000番を使用し、アプリ側の`ports`は指定しない。開発用設定はホットリロードとモック切り替えのために残すが、開発専用ポートは設けない。
-
-コマンドを切り替えると同じローカルのfrontend・backendが再作成され、選択したデータ元が適用される。DB接続に失敗しても自動的にモックへ切り替えない。backendのヘルスチェックに成功するとfrontendが起動する。
-
-モックは`backend/app/mock/data/`のJSONを元に、名前付きボリューム`backend-mock-data`内の`/data/check_annotator_mock.db`へ初期化する。通常の再起動では編集内容を保持する。モックデータを初期状態へ戻す場合のみ以下を実行する（モックの変更内容は失われる）。
-
-```powershell
-.\scripts\dev-compose.ps1 -Mock -Reset
-```
-
-起動スクリプトを使わない場合も、モック用設定を必ず最後に指定する。
-
-```powershell
-docker compose --env-file .env -f docker-compose.base.yaml -f docker-compose.dev.yaml -f docker-compose.mock.yaml up -d --build backend frontend
-```
-
-ログ確認・停止は、起動時と同じファイルの組み合わせで実行する。DBモードの場合は最後の`-f docker-compose.mock.yaml`を省略する。
-
-```powershell
-docker compose --env-file .env -f docker-compose.base.yaml -f docker-compose.dev.yaml -f docker-compose.mock.yaml logs --tail 100 backend frontend
-docker compose --env-file .env -f docker-compose.base.yaml -f docker-compose.dev.yaml -f docker-compose.mock.yaml down
-```
-
 ## サーバーで反映する
 
-料理カテゴリの10テーブル追加と、元カテゴリ256件・分類41件の投入は、[カテゴリDB導入手順](docs/カテゴリDB導入.md)を参照する。追加DDLはGitで配布し、Git管理対象外のJSON・チェックサムはSCPで別送する。既存DBの全体初期化は不要。
+料理カテゴリの10テーブル追加と、元カテゴリ256件・分類41件の投入は、[カテゴリDB導入手順](docs/カテゴリ/カテゴリDB導入.md)を参照する。追加DDLはGitで配布し、Git管理対象外のJSON・チェックサムはSCPで別送する。既存DBの全体初期化は不要。
 
 新規MySQLの6テーブルと初期データの作成には、[DB初期化手順](docs/DB初期化.md)を使用する。
 初期化専用パスワードとDB名の二重確認後、SQL適用・スキーマ検証・DBヘルスチェックを実行する。
@@ -167,7 +91,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-設定検証に成功してから起動する。本番用と開発用・モック用の上書きファイルは同時に指定しない。既存のbackendは本番モードでのモック利用を拒否する。サーバーのfrontend・backendはホストへ直接ポート公開せず、gateway経由でアクセスする。
+サーバーの `.env` では `COMPOSE_FILE` を指定しない。設定検証に成功してから起動する。サーバーのfrontend・backendはホストへ直接ポート公開せず、gateway経由でアクセスする。
 
 この手順はアプリの反映であり、DBの作成・スキーマ変更は別途管理する。コード更新だけならgatewayの再読み込みは不要。gatewayの設定も変更した場合は、gatewayディレクトリで`nginx -t`を実行し、成功後に再読み込みする。
 

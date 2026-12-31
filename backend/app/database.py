@@ -34,6 +34,9 @@ def _positive_integer(
 def build_database_url(
     environment: Mapping[str, str] = os.environ,
 ) -> str:
+    if environment.get("APP_DATA_MODE", "database").strip().lower() != "database":
+        raise RuntimeError("APP_DATA_MODE must be 'database'")
+
     configured_url = environment.get(
         "DATABASE_URL",
         "",

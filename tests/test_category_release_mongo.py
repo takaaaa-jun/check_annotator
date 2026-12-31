@@ -25,7 +25,7 @@ def test_through_100_upgrade_keeps_ids_boxes_and_parent_notes():
     try:
         for collection in case.db.list_collection_names():
             case.db[collection].drop()
-        release = ROOT / 'imports/categories/through-100-20261129'
+        release = ROOT / 'tests/fixtures'
         old = json.loads((release / 'previous-taxonomy.json').read_text(encoding='utf-8'))
         new = json.loads((release / 'taxonomy.json').read_text(encoding='utf-8'))
         case.seed(old)

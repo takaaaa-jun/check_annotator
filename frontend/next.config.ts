@@ -6,6 +6,7 @@ const basePath =
   process.env.NEXT_PUBLIC_BASE_PATH ?? "/check_annotator";
 
 const nextConfig: NextConfig = {
+  agentRules: false,
   basePath,
   webpack: (config, { dev }) => {
     if (dev) {

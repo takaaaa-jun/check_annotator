@@ -4,8 +4,7 @@
 
 既存6テーブルへ影響を与えず、カテゴリ専用の10テーブルを追加する。
 サーバーへコードを反映し、SCPで転送したJSONを投入すれば登録できる。
-この変更はDBと投入ツールの準備まで。画面・API・COCO側のカテゴリは変更しない。
-実際のサーバーDBへの適用・SCP転送はまだ行っていない。
+新規環境での初回導入を対象とする。既存の分類を変更する場合は [カテゴリ管理画面](カテゴリ管理画面.md) を参照する。
 
 ## 分離する理由
 
@@ -84,19 +83,19 @@ JSON・SHA256・DDLが再生成され、DB接続なしで検証される。
 サーバーで受け取り先を作成する。
 
 ```bash
-mkdir -p /srv/check_annotator/imports/categories
+mkdir -p /srv/check_annotator/data/transfer/categories
 ```
 
 ローカルのリポジトリ直下から転送する。
 
 ```powershell
-scp data/categories/categories.json data/categories/categories.json.sha256 USER@HOST:/srv/check_annotator/imports/categories/
+scp data/categories/categories.json data/categories/categories.json.sha256 USER@HOST:/srv/check_annotator/data/transfer/categories/
 ```
 
 Gitを使わず初期DDLも転送する場合は次を追加する。投入スクリプトとbackendコードは別途同じ版を配置する。
 
 ```powershell
-scp sql/006_create_categories.sql USER@HOST:/srv/check_annotator/imports/categories/
+scp sql/006_create_categories.sql USER@HOST:/srv/check_annotator/data/transfer/categories/
 ```
 
 ## サーバーで読み込む
@@ -108,7 +107,7 @@ DBユーザーにはSELECT・INSERT、および初回のCREATE・REFERENCES権�
 通常の投入でUPDATE・DELETE・DROPは使用しない。作業前に通常のDBバックアップを取得する。
 
 ```bash
-cd /srv/check_annotator/imports/categories
+cd /srv/check_annotator/data/transfer/categories
 sha256sum -c categories.json.sha256
 cd /srv/check_annotator
 docker compose build backend
@@ -119,7 +118,7 @@ docker compose build backend
 ```bash
 docker compose run --rm --no-deps -v "$PWD:/source:ro" \
   backend python /source/scripts/import_categories.py \
-  --data /source/imports/categories/categories.json
+  --data /source/data/transfer/categories/categories.json
 ```
 
 出力件数はsource_categories=256、food_categories=41、mappings=41、unmapped=215。
@@ -129,7 +128,7 @@ docker compose run --rm --no-deps -v "$PWD:/source:ro" \
 ```bash
 docker compose run --rm --no-deps -v "$PWD:/source:ro" \
   backend python /source/scripts/import_categories.py \
-  --data /source/imports/categories/categories.json --apply --create-schema
+  --data /source/data/transfer/categories/categories.json --apply --create-schema
 ```
 
 DDLをMySQLクライアントで適用済みの場合、または再投入・分類追加の場合は、`--create-schema`を外す。
@@ -137,7 +136,7 @@ DDLをMySQLクライアントで適用済みの場合、または再投入・分
 ```bash
 docker compose run --rm --no-deps -v "$PWD:/source:ro" \
   backend python /source/scripts/import_categories.py \
-  --data /source/imports/categories/categories.json --apply
+  --data /source/data/transfer/categories/categories.json --apply
 ```
 
 同じファイルの再投入では既存行の内容を照合して重複登録を防止する。
@@ -180,44 +179,9 @@ MySQLエラー2003はネットワークや接続許可、1045は認証、1044/11
 既存テーブルを自動削除しない。全10テーブルを揃えてから`--create-schema`なしで再実行する。
 同じ名前の既存テーブルがあれば列・型・一意制約・外部キー等を検証し、不一致時は停止する。
 
-## 検証と次の作業
+## 導入後の確認
 
-`python -m pytest tests/test_categories.py -q`で、入力・重複・参照制約・NULL時の一意性・再投入・ロールバックを確認する。
-MySQL 8.0.44と8.4.7の実サーバーをローカルに隔離して起動し、実コマンド・配布DDLで検証済み。
-初回作成、SQLファイル経由の作成、256件と分類41件の投入、再投入の同一性、後続分類追加、
-競合時の全データ行ロールバック、NULL分類の一意性・外部キー・CHECK制約、論理削除後の再対応を確認。
-既存6テーブルは実際の初期SQLで作成し、担当・タスク・コメントの検証データも登録したうえで、
-投入前後のテーブル定義・全行の一致を確認している。MySQLのロールバックでは採番値に欠番が生じ得るが、データ行は復元される。
-この検証で、文字列型の反映結果に付くCOLLATEを型不一致と誤判定する不具合を修正した。
-学内サーバーには接続・変更していない。8.0.16は機能上の最低条件であり、今回実行検証した版は8.0.44と8.4.7。
-
-同じ実MySQL検証は、学外でもDocker Desktopだけで実行できる。
-新しくcloneした環境では、先にJSONとSHA256を`data/categories/`へ配置する。
-データなしの通常テストは実データ依存部分をスキップし、実MySQL検証はデータ欠落時に失敗する。
-専用Composeは通常のDB接続設定を使用せず、本番と別のプロジェクト名、使い捨てDB、ホストへのポート公開なしで起動する。
-次のコマンドはリポジトリ直下のPowerShellで実行する。
-
-```powershell
-docker compose -f compose.categories-test.yaml up --build --abort-on-container-exit --exit-code-from tests
-docker compose -f compose.categories-test.yaml down
-```
-
-MySQL 8.4.7で再現する場合：
-
-```powershell
-$env:CATEGORY_TEST_MYSQL_IMAGE = 'mysql:8.4.7'
-docker compose -f compose.categories-test.yaml up --build --abort-on-container-exit --exit-code-from tests
-docker compose -f compose.categories-test.yaml down
-Remove-Item Env:CATEGORY_TEST_MYSQL_IMAGE
-```
-
-通常のテストは`CATEGORY_TEST_MYSQL_URL`未設定時に実MySQL用テストをスキップする。
-この専用Composeは設定済みのため、スキップせずに実行する。
-この作業環境にはDockerがないため、実検証は同じテストを公式ZIP配布のMySQLで実行した。
-Docker専用Compose自体の起動確認は未実施。
-
-次は未対応215件の分類追加と、COCO実カテゴリIDへの対応・API接続を行う。
-今回の実装だけでは画面上のカテゴリ置換データ元は切り替わらない。
+[カテゴリ反映の事前検証と結果照合](カテゴリ反映_事前検証と結果照合.md) に沿って確認する。実 MySQL の自動テストには専用の空の DB が必要。サーバーや開発用の複製 DB を `CATEGORY_TEST_MYSQL_URL` に指定しない。
 
 MySQL仕様の参照先：
 - [CHECK制約（8.0.16以降）](https://dev.mysql.com/doc/refman/8.0/en/create-table-check-constraints.html)
